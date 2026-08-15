@@ -22,8 +22,8 @@ probes AI APIs** instead of just measuring ping.
 | 🌍 **IP info** | Local IP vs proxy exit IP + geo location |
 | 🖧 **Network modes** | Port-only / System proxy / TUN (persistent core — closing Hermes won't kill your network) |
 | 📡 **Subscription manager** | Remaining quota / reset / expiry parsing, multi-subscription add/switch/remove |
-| 🔌 **Route Hermes via proxy** | One-click toggle writes `HTTPS_PROXY` to registry **and the current process** — takes effect immediately, no restart |
-| 🛡 **Self-healing** | On startup, if the system proxy points at a dead core, Hermes Proxy auto-disables it so you're never left offline |
+| 🔌 **Route Hermes via proxy** | One-click toggle writes `HTTPS_PROXY` to registry **and the current process** — takes effect immediately, no restart (refused unless the core is actually running) |
+| 🛡 **Self-healing** | On startup, if the system proxy **or a leftover `HTTPS_PROXY` env var** points at a dead core, Hermes Proxy auto-clears it so you're never left offline |
 
 ## Requirements
 
@@ -84,3 +84,11 @@ hermes-proxy/
 ## License
 
 MIT
+
+## Changelog
+
+### 2026-08-16 - Crash fix and self-heal hardening (v1.0.1)
+- **Fixed fatal plugin load crash**: plugin.js called tr() inside the STR translation literal before let T was initialized (JS temporal dead zone), killing the whole plugin UI. Strings are now hardcoded; a comment warns against regressions.
+- **Fixed offline incident root cause**: a leftover HTTPS_PROXY=127.0.0.1:7896 registry value (persisted by the "Route Hermes via proxy" toggle) broke all Hermes model requests with ECONNREFUSED when the core was dead. Startup self-heal now also clears the env var (it previously only disabled the Windows system proxy).
+- **Safety valve**: enabling "Route Hermes via proxy" is now refused unless the mihomo core is actually running, so a dead-end proxy can never be created.
+- Self-heal only touches values pointing at this plugin own port (7896); Clash Verge system proxy settings (7897) are left untouched.

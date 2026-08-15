@@ -29,6 +29,11 @@ const TRAFFIC_WINDOW = 60
 /* i18n                                                               */
 /* ------------------------------------------------------------------ */
 
+/* 警告：STR 字面量内禁止调用 tr()！模块加载执行到此处时 let T（第 87 行）
+   尚未初始化（暂时性死区 TDZ），任何对 T 的访问都会抛
+   "Cannot access 'T' before initialization" 导致整个插件加载失败。
+   所有文案必须直接写死字符串（2026-08-16 已修复一次，勿回退）。 */
+
 const STR = {
   zh: {
     running: '代理运行中', stopped: '代理已停止', kernel: '内核', port: '端口',
@@ -38,8 +43,8 @@ const STR = {
     speedNet: '网速与连通性', netMode: '网络模式', trafficStats: '流量统计',
     subInfo: '订阅信息', nodeGroups: '节点分组', smartRec: '智能推荐',
     dlSpeed: '下载速度', ulSpeed: '上传速度', baseLatency: '基础延迟',
-    speedtestNode: tr('speedtestNode'), speedtest: '测速', testing: '…',
-    aiApis: 'AI 大模型 API', blockedSites: '被墙网站', failed: '失败', reachable: tr('reachable'),
+    speedtestNode: '测速节点(按IP自动)', speedtest: '测速', testing: '…',
+    aiApis: 'AI 大模型 API', blockedSites: '被墙网站', failed: '失败', reachable: '✅ 可达',
     modePortOnly: '仅代理端口', modePortDesc: '只开 7896 端口',
     modeSystem: '系统代理', modeSystemDesc: '浏览器走代理',
     modeTun: 'TUN 全局', modeTunDesc: '所有进程(需管理员)',
@@ -49,11 +54,11 @@ const STR = {
     addSub: '添加订阅链接…', add: '添加', del: '删', switchSub: '切换订阅',
     nodes: '节点', testAllNodes: '全部测速', loading: '加载节点中…',
     notRunning: '代理未运行，点「启动」开始', other: '其他',
-    recommend: tr('recommend'), applyRec: '切换到推荐', recNode: '🏆 推荐节点',
+    recommend: '⚡ 智能推荐', applyRec: '切换到推荐', recNode: '🏆 推荐节点',
     recRunning: '实测中…', recHint: '逐个节点实测 opencode.ai + Google 连通性（约 1-2 分钟），完成后自动恢复原节点',
     score: '分', backendDown: '插件后端未连接：启动/停止/更新订阅不可用，重启 Hermes 后生效。内核若已在运行，下方节点与流量仍可查看。',
     hermesProxy: 'Hermes 走代理', envOn: '已开启：Hermes 请求经 {p} 端口（立即生效）',
-    envOff: tr('envOff'), envNoBackend: tr('envNoBackend'),
+    envOff: '关闭：Hermes 直连；切换立即生效', envNoBackend: '后端未连接',
     group: '分组'
   },
   en: {
@@ -1126,9 +1131,11 @@ function ProxyPane() {
             disabled: !backendOk || envBusy,
             onCheckedChange: async (v) => {
               setEnvBusy(true)
+              setError('')
               try {
                 const r = await backend('/env?value=' + encodeURIComponent(v ? 'http://127.0.0.1:' + META.mixed_port : ''))
                 if (r && r.ok) setEnvOn(v)
+                else if (r && r.error) setError(r.error)
               } catch (e) { /* 静默：开关保持原状态 */ }
               setEnvBusy(false)
             }

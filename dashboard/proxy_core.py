@@ -312,6 +312,10 @@ def write_user_proxy_env(value: str) -> dict:
     同时写入当前进程 os.environ —— Hermes 的 gateway 就是本进程，Python 的
     httpx/requests 每次请求时读 os.environ，因此**立即生效，无需重启 Hermes**。
     value 为空串 = 删除（切回直连）。"""
+    # 安全阀：开启前必须确认内核在跑，否则 Hermes 请求会打到死端口 ECONNREFUSED
+    # （2026-08 断网事故根因：插件崩溃后 HTTPS_PROXY 残留指向已死的 7896）
+    if value and not status()["running"]:
+        return {"ok": False, "error": "代理内核未运行，请先「启动」代理再开启 Hermes 走代理"}
     if os.name != "nt":
         return {"ok": False, "error": "仅 Windows 支持"}
     import winreg
@@ -692,18 +696,24 @@ def network_mode() -> dict:
 
 
 def heal_system_proxy() -> dict:
-    """启动自愈：系统代理指向本插件端口但内核未运行 → 自动关闭系统代理，防止断网。
-    在 Hermes 启动、插件后端加载时调用一次。"""
+    """启动自愈：代理（HTTPS_PROXY 环境变量或 Windows 系统代理）指向本插件端口
+    但内核未运行 → 自动清除/关闭，防止 Hermes 请求全部打到死端口断网。
+    在 Hermes 启动、插件后端加载时调用一次。
+
+    2026-08-16 新增环境变量自愈：此前只处理系统代理，HTTPS_PROXY 残留
+    （插件崩溃/异常退出留下）会把 Hermes 自身请求全部打进死端口——断网事故根因。
+    """
+    actions = []
+    # 0) HTTPS_PROXY 环境变量自愈（Hermes 自身 httpx 请求读 os.environ / 注册表持久值）
+    cur = read_user_proxy_env()
+    if cur and f"127.0.0.1:{MIXED_PORT}" in cur and not status()["running"]:
+        write_user_proxy_env("")
+        actions.append("cleared HTTPS_PROXY env")
+    # 1) Windows 系统代理自愈（仅当系统代理指向我们端口且内核没跑时；指向别处如
+    #    Clash Verge 不动）
     nm = network_mode()
-    if not nm["system_proxy"]:
-        return {"ok": True, "action": "none"}
-    addr = nm.get("system_proxy_addr", "")
-    if f":{MIXED_PORT}" not in addr:
-        return {"ok": True, "action": "none"}  # 系统代理指向别处（如 Clash Verge），不动
-    if status()["running"]:
-        return {"ok": True, "action": "none", "running": True}
-    # 内核没跑但系统代理还指向我们 → 关掉它恢复网络
-    if os.name == "nt":
+    if (nm["system_proxy"] and f":{MIXED_PORT}" in nm.get("system_proxy_addr", "")
+            and not status()["running"] and os.name == "nt"):
         import winreg as _wr
         import ctypes as _ct
         try:
@@ -713,10 +723,13 @@ def heal_system_proxy() -> dict:
                 _wr.SetValueEx(k, "ProxyEnable", 0, _wr.REG_DWORD, 0)
             _ct.windll.user32.SendMessageTimeoutW(
                 0xFFFF, 0x001A, 0, "Internet Settings", 2, 3000, None)
-            return {"ok": True, "action": "disabled", "reason": "代理内核未运行，已自动关闭系统代理防止断网"}
+            actions.append("disabled system proxy")
         except Exception as e:
             return {"ok": False, "error": str(e)}
-    return {"ok": True, "action": "none"}
+    if not actions:
+        return {"ok": True, "action": "none"}
+    return {"ok": True, "action": "healed", "detail": "; ".join(actions),
+            "reason": "代理内核未运行，已自动恢复网络（防断网自愈）"}
 
 
 def set_network_mode(mode: str) -> dict:
