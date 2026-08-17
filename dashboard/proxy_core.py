@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Hermes Proxy 核心模块：订阅解析 + 配置生成 + mihomo 进程管理。
-独立于 Clash Verge GUI 运行，供 Hermes 桌面插件后端调用。
+自含/独立运行（内嵌 mihomo.exe，不依赖 Clash Verge），供 Hermes 桌面插件后端调用。
 """
 import base64
 import json
@@ -14,7 +14,8 @@ from pathlib import Path
 
 # 数据目录（插件后端运行时用 ~/.hermes/proxy/，开发测试用项目目录）
 DATA_DIR = Path(os.environ.get("HERMES_PROXY_DIR", str(Path.home() / "AppData/Local/hermes/proxy")))
-MIHOMO_EXE = Path(os.environ.get("HERMES_MIHOMO_EXE", r"C:\Program Files\Clash Verge\verge-mihomo.exe"))
+# 内核优先用数据目录内的 mihomo.exe（2026-08-17 修复：Clash Verge 被卸载后 verge-mihomo.exe 不再存在）
+MIHOMO_EXE = Path(os.environ.get("HERMES_MIHOMO_EXE", str(DATA_DIR / "mihomo.exe")))
 
 MIXED_PORT = 7896          # 独立代理端口（避开 Clash Verge 的 7897）
 CTRL_PORT = 9096           # external-controller 端口（避开 Verge 未监听的 9097）
@@ -119,13 +120,18 @@ def build_config(proxies: list[dict], mixed_port=MIXED_PORT, ctrl_port=CTRL_PORT
 
 
 def ensure_geoip_files(data_dir: Path):
-    """mihomo 需要 geodata 数据（GEOIP/GEOSITE 规则用）。从 Clash Verge 资源目录复制。"""
+    """mihomo 需要 geodata 数据（GEOIP/GEOSITE 规则用）。
+    优先使用数据目录内已有文件；缺失时若 Clash Verge 资源目录仍存在则复制（兼容旧环境）。
+    都没找到时跳过——mihomo 无 geodata 也能启动，仅 GEOIP 类规则失效。
+    """
     import shutil
     src_dir = Path(r"C:\Program Files\Clash Verge\resources")
     for fname in ("Country.mmdb", "geoip.dat", "geosite.dat"):
-        src = src_dir / fname
         dst = data_dir / fname
-        if not dst.exists() and src.exists():
+        if dst.exists():
+            continue
+        src = src_dir / fname
+        if src.exists():
             try:
                 shutil.copy2(src, dst)
             except Exception:
@@ -155,7 +161,8 @@ def _active_sub_url() -> str:
 
 def refresh_subscription(proxy: str | None = None) -> list[dict]:
     """拉订阅 → 解析 → 过滤信息伪节点 → 写配置 → 重启内核。
-    直连失败时自动借 Clash Verge 的 7897 端口拉首包（鸡生蛋问题：第一次拉订阅需要代理）。
+    直连失败时依次尝试：自己的内核(7896) → 若 Clash Verge 仍在则借其 7897 端口（鸡生蛋问题：
+    第一次拉订阅需要代理；无 Clash Verge 时该尝试会连接拒绝并自然跳过）。
     拉取失败时返回错误（不抛异常），保留本地缓存配置继续使用。
     """
     sub_url = _active_sub_url()
@@ -662,7 +669,10 @@ def subscription_remove(url: str) -> dict:
 
 """---------------------- 网络模式 ----------------------"""
 
-SYS_PROXY_EXE = Path(r"C:\Program Files\Clash Verge\resources\sysproxy.exe")
+# 系统代理模式直接用注册表 + WM_SETTINGCHANGE 实现（见 network_mode/nmtoggle），
+# sysproxy.exe 不再依赖 Clash Verge；保留常量仅为兼容旧版引用。
+SYS_PROXY_EXE = Path(os.environ.get("HERMES_SYSPROXY_EXE",
+                                    str(DATA_DIR / "sysproxy.exe")))
 
 
 def network_mode() -> dict:

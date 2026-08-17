@@ -1,8 +1,8 @@
 /**
  * Hermes Proxy — 代理管理可视化插件
  * ----------------------------------------------------------------
- * 管理独立运行的 mihomo 内核（复用 Clash Verge 的 verge-mihomo.exe，
- * 不依赖 Clash Verge GUI），为 Hermes 提供 API 翻墙代理。
+ * 管理独立运行的 mihomo 内核（内嵌 mihomo.exe，不依赖 Clash Verge），
+ * 为 Hermes 提供 API 翻墙代理。
  *
  * 功能：
  *   - 状态面板：内核运行状态 / 版本 / 模式 / 端口

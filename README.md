@@ -1,12 +1,12 @@
 # Hermes Proxy — AI 代理管理插件 / AI Proxy Manager for Hermes
 
 A beautiful, self-contained proxy manager plugin for the [Hermes Agent](https://hermes-agent.nousresearch.com) desktop app.
-It runs an **independent mihomo core** (reusing the `verge-mihomo.exe` from a Clash Verge install — no GUI needed), fetches
+It runs an **independent mihomo core** (bundled as `mihomo.exe` inside the plugin data dir — **no Clash Verge needed**), fetches
 your subscription, and gives you a full visual panel: node switching, latency/speed tests, traffic graphs, IP info,
 network mode switching (port / system proxy / TUN), subscription management, and a smart node picker that **actually
 probes AI APIs** instead of just measuring ping.
 
-> 为 Hermes 桌面端开发的可视化代理管理插件：独立运行 mihomo 内核（复用 Clash Verge 的 verge-mihomo.exe，无需打开 GUI），
+> 为 Hermes 桌面端开发的可视化代理管理插件：独立运行 mihomo 内核（内嵌 `mihomo.exe`，**无需安装 Clash Verge**），
 > 面板内置节点切换、测速、流量图、IP 信息、网络模式、订阅管理，以及实测 AI API 连通性的智能节点推荐。
 
 ---
@@ -29,7 +29,7 @@ probes AI APIs** instead of just measuring ping.
 
 - Windows 10/11
 - [Hermes Agent](https://hermes-agent.nousresearch.com) desktop app (v0.20+)
-- **Clash Verge** installed (only the bundled `verge-mihomo.exe` core is reused — the GUI never needs to open)
+- **No Clash Verge required** — the mihomo core is self-contained (see [Embedded core](#embedded-mihomo-core) below)
 - A Clash/Mihomo subscription URL (added in the panel)
 - `python` with `yaml`, `psutil` (fastapi/uvicorn ship with the Hermes dashboard)
 
@@ -52,8 +52,31 @@ or search "Hermes Proxy" in the ⌘K palette.
 ### First run
 
 1. Open **Hermes Proxy** → 订阅信息 → paste your subscription URL → 添加
-2. Click **启动** — the core starts, fetches the subscription (borrowing Clash Verge's 7897 port for the first fetch if needed), and shows nodes
+2. Make sure the embedded core is in place (see below), then click **启动** — the core starts, fetches the subscription, and shows nodes
 3. Optionally flip **Hermes 走代理** to route all Hermes API calls through the proxy (immediate, no restart)
+
+## Embedded mihomo core
+
+The plugin expects its own `mihomo.exe` at **`<plugin-data>/mihomo.exe`** — on Windows that's
+`%LOCALAPPDATA%\hermes\proxy\mihomo.exe` (overridable via the `HERMES_MIHOMO_EXE` env var).
+
+**Get the core** (one-time):
+
+```bat
+:: Option A — latest stable from the official repo
+curl -L -o mihomo.zip ^
+  https://github.com/MetaCubeX/mihomo/releases/download/v1.19.30/mihomo-windows-amd64-compatible-v1.19.30.zip
+tar -xf mihomo.zip
+move mihomo-windows-amd64-compatible.exe "%LOCALAPPDATA%\hermes\proxy\mihomo.exe"
+
+:: Option B — if you already have Clash Verge installed, you can point HERMES_MIHOMO_EXE
+:: at its core instead of downloading:
+::   setx HERMES_MIHOMO_EXE "C:\Program Files\Clash Verge\verge-mihomo.exe"
+```
+
+> The core is launched with `mihomo.exe -d <data-dir> -f config.yaml`. Geodata
+> (`Country.mmdb` / `geoip.dat` / `geosite.dat`) lives in the same data dir; if missing,
+> copy them from a Clash Verge install, or download the latest files from the mihomo release assets.
 
 ## How it works
 
@@ -62,13 +85,13 @@ or search "Hermes Proxy" in the ⌘K palette.
 │  plugin.js (UI panel)  ──ctx.rest──▶  plugin_api.py (backend router)   │
 │      │                                    │                            │
 │      │ fetch (mihomo REST API)            ▼ proxy_core.py              │
-│      └──────────────────────▶ 127.0.0.1:9096 ◀── manages ── verge-mihomo│
+│      └──────────────────────▶ 127.0.0.1:9096 ◀── manages ── mihomo.exe │
 │                                 (external controller)      (core, port 7896)
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
-- The plugin spawns its own **detached** mihomo core on port `7896` (controller `9096`) — fully independent of Clash Verge's GUI.
-- Geodata (Country.mmdb / geoip.dat / geosite.dat) is copied from the Clash Verge install so the core runs offline-capable.
+- The plugin spawns its own **detached** mihomo core on port `7896` (controller `9096`) — fully independent of any other proxy client.
+- Geodata (Country.mmdb / geoip.dat / geosite.dat) lives in the plugin data dir so the core runs offline-capable.
 - All plugin API calls use **GET + query params** to stay compatible with the Electron bridge.
 
 ## Development
@@ -86,6 +109,11 @@ hermes-proxy/
 MIT
 
 ## Changelog
+
+### 2026-08-17 - Embedded core, no Clash Verge dependency (v1.1.0)
+- **Core is now self-contained**: the default core path is `<data-dir>/mihomo.exe` instead of borrowing `C:\Program Files\Clash Verge\verge-mihomo.exe`. The plugin no longer requires Clash Verge to be installed at all — a uninstalled/cleaned Clash Verge used to silently kill the proxy ("内核不存在").
+- Added `Embedded mihomo core` section to the README with download instructions (official MetaCubeX mihomo release) and the `HERMES_MIHOMO_EXE` override.
+- Geodata note updated: files live in the plugin data dir, independent from any Clash Verge install.
 
 ### 2026-08-16 - Crash fix and self-heal hardening (v1.0.1)
 - **Fixed fatal plugin load crash**: plugin.js called tr() inside the STR translation literal before let T was initialized (JS temporal dead zone), killing the whole plugin UI. Strings are now hardcoded; a comment warns against regressions.
